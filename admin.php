@@ -284,7 +284,7 @@ try {
                     'Check-In Time', 
                     'Check-Out Time', 
                     'Total Hours Worked'
-                ]);
+                ], ',', '"', '\\');
 
                 // Write data rows
                 foreach ($daily_hours as $entry) {
@@ -295,7 +295,7 @@ try {
                         $entry['first_check_in'],
                         $entry['last_check_out'],
                         $entry['total_hours']
-                    ]);
+                    ], ',', '"', '\\');
                 }
 
                 fclose($output);
