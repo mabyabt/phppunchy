@@ -104,48 +104,25 @@ function getCurrentlyClockedInUsers($conn) {
     return $clocked_in_users;
 }
 
-// Function to update pre-calculated daily work hours
-function updateDailyWorkHours($conn) {
-    // Clear existing data to recalculate
-    $conn->exec("DELETE FROM daily_work_hours");
-
-    $query = "
-        WITH daily_attendance AS (
-            SELECT 
-                uid, 
-                date(scan_time) as work_date,
-                MIN(CASE WHEN scan_type = 'check-in' THEN scan_time END) as first_check_in,
-                MAX(CASE WHEN scan_type = 'check-out' THEN scan_time END) as last_check_out
-            FROM 
-                attendance
-            GROUP BY 
-                uid, work_date
-        )
-        INSERT INTO daily_work_hours (uid, work_date, total_hours, first_check_in, last_check_out)
-        SELECT 
-            da.uid,
-            da.work_date,
-            ROUND((JULIANDAY(da.last_check_out) - JULIANDAY(da.first_check_in)) * 24, 2) as total_hours,
-            da.first_check_in,
-            da.last_check_out
-        FROM 
-            daily_attendance da
-        WHERE 
-            da.first_check_in IS NOT NULL AND da.last_check_out IS NOT NULL
-    ";
-
-    $conn->exec($query);
-}
-
-// Enhanced Attendance Export Function
+// Calculate from current scans so later exports include newly completed shifts.
 function exportAttendanceReport($conn, $start_date = null, $end_date = null) {
-    // If no pre-calculation exists, update first
-    $check_table = $conn->query("SELECT COUNT(*) as count FROM daily_work_hours")->fetchArray();
-    if ($check_table['count'] == 0) {
-        updateDailyWorkHours($conn);
-    }
-
     $query = "
+        WITH scans AS (
+            SELECT uid, scan_time, scan_type,
+                LEAD(scan_type) OVER sequence AS next_type,
+                LEAD(scan_time) OVER sequence AS next_time
+            FROM attendance
+            WINDOW sequence AS (PARTITION BY uid, date(scan_time) ORDER BY scan_time, id)
+        ),
+        daily AS (
+            SELECT uid, date(scan_time) AS work_date,
+                MIN(scan_time) AS first_check_in,
+                MAX(next_time) AS last_check_out,
+                ROUND(SUM(JULIANDAY(next_time) - JULIANDAY(scan_time)) * 24, 2) AS total_hours
+            FROM scans
+            WHERE scan_type = 'check-in' AND next_type = 'check-out'
+            GROUP BY uid, date(scan_time)
+        )
         SELECT 
             dwh.work_date,
             u.name,
@@ -154,7 +131,7 @@ function exportAttendanceReport($conn, $start_date = null, $end_date = null) {
             dwh.last_check_out,
             dwh.total_hours
         FROM 
-            daily_work_hours dwh
+            daily dwh
         JOIN 
             users u ON dwh.uid = u.uid
     ";
