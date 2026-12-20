@@ -431,23 +431,20 @@ $all_users = getAllUsers($conn);
                 
                 <?php if (count($clocked_in_users) > 0): ?>
                     <div class="user-list">
-                        <?php foreach ($clocked_in_users as $user): ?>
+                        <?php foreach ($clocked_in_users as $user):
+                            // SQLite CURRENT_TIMESTAMP stores UTC. Format in the PHP timezone only for display.
+                            $check_in_time = strtotime($user['last_scan_time'] . ' UTC');
+                            $hours_worked = floor((time() - $check_in_time) / 60) / 60;
+                        ?>
                             <div class="user-item">
                                 <div>
                                     <div class="user-name"><?php echo htmlspecialchars($user['name']); ?></div>
                                     <div class="user-time">
-                                        In: <?php echo date('g:i A', strtotime($user['last_scan_time'])); ?>
+                                        In: <?php echo date('g:i A', $check_in_time); ?>
                                     </div>
                                 </div>
                                 <div class="hours-worked">
-                                    <?php 
-                                    // Calculate hours worked so far today
-                                    $check_in_time = new DateTime($user['last_scan_time']);
-                                    $current_time = new DateTime();
-                                    $interval = $check_in_time->diff($current_time);
-                                    $hours_worked = $interval->h + ($interval->days * 24) + ($interval->i / 60);
-                                    echo number_format($hours_worked, 1) . "h";
-                                    ?>
+                                    <?php echo number_format($hours_worked, 1) . "h"; ?>
                                 </div>
                             </div>
                         <?php endforeach; ?>
